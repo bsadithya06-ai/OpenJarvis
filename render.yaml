@@ -6,12 +6,18 @@ services:
     region: oregon
     dockerfilePath: ./deploy/docker/Dockerfile
     dockerContext: .
-    dockerCommand: "serve --host 0.0.0.0 --port 10000 --engine cloud --model @cf/zai-org/glm-4.7-flash"
+    dockerCommand: "--verbose serve --host 0.0.0.0 --port 10000 --engine cloud --model @cf/zai-org/glm-4.7-flash"
     healthCheckPath: /health
     autoDeploy: false
     envVars:
       - key: PORT
         value: "10000"
+
+      - key: PYTHONUNBUFFERED
+        value: "1"
+
+      - key: PYTHONFAULTHANDLER
+        value: "1"
 
       - key: OPENJARVIS_API_KEY
         generateValue: true
