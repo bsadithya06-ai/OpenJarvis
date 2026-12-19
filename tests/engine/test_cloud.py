@@ -13,6 +13,7 @@ from openjarvis.engine._base import EngineConnectionError
 from openjarvis.engine.cloud import (
     CloudEngine,
     _is_codex_model,
+    _is_cloudflare_model,
     _is_deepseek_model,
     _is_openai_model,
     _is_openrouter_model,
@@ -883,6 +884,7 @@ class TestCloudEngineCanServe:
             "_anthropic_client",
             "_google_client",
             "_openrouter_client",
+            "_cloudflare_client",
             "_minimax_client",
             "_deepseek_client",
             "_codex_client",
@@ -933,6 +935,12 @@ class TestCloudEngineCanServe:
         eng = self._engine(_anthropic_client=object())
         assert eng.can_serve("claude-sonnet-4") is True
         assert eng.can_serve("gpt-4o") is False
+
+    def test_cloudflare_only_serves_cloudflare_models(self) -> None:
+        eng = self._engine(_cloudflare_client=object())
+        assert eng.can_serve("@cf/zai-org/glm-4.7-flash") is True
+        assert eng.can_serve("gpt-4o") is False
+        assert eng.can_serve("@hf/some-other-model") is False
 
     def test_deepseek_only_serves_deepseek_models(self) -> None:
         """The DeepSeek client serves deepseek-* models (and only those)."""
@@ -1048,3 +1056,127 @@ class TestCloudEngineDeepSeek:
             engine.generate(
                 [Message(role=Role.USER, content="Hi")], model="deepseek-v4-pro"
             )
+
+
+class TestCloudflareWorkersAI:
+    MODEL = "@cf/zai-org/glm-4.7-flash"
+
+    def test_model_predicate(self) -> None:
+        assert _is_cloudflare_model(self.MODEL) is True
+        assert _is_cloudflare_model("gpt-4o") is False
+        assert _is_cloudflare_model("openrouter/@cf/test") is False
+
+    def test_init_and_model_catalog(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "account-test")
+        monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "token-test")
+        fake_openai = mock.MagicMock()
+        with mock.patch.dict("sys.modules", {"openai": fake_openai}):
+            engine = CloudEngine()
+        fake_openai.OpenAI.assert_called_with(
+            base_url=(
+                "https://api.cloudflare.com/client/v4/accounts/"
+                "account-test/ai/v1"
+            ),
+            api_key="token-test",
+        )
+        assert engine.health() is True
+        assert self.MODEL in engine.list_models()
+        assert engine.can_serve(self.MODEL) is True
+
+    def test_missing_credentials_disables_provider(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+        monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+        engine = CloudEngine()
+        assert engine._cloudflare_client is None
+        assert engine.can_serve(self.MODEL) is False
+        with pytest.raises(EngineConnectionError, match="CLOUDFLARE_ACCOUNT_ID"):
+            engine.generate(
+                [Message(role=Role.USER, content="Hi")], model=self.MODEL
+            )
+
+    def test_generate_forwards_tools_and_parses_tool_calls(self) -> None:
+        fake_tc = SimpleNamespace(
+            id="call_1",
+            type="function",
+            function=SimpleNamespace(
+                name="lookup", arguments='{"query":"hello"}'
+            ),
+        )
+        fake_resp = SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="", tool_calls=[fake_tc]),
+                    finish_reason="tool_calls",
+                )
+            ],
+            usage=SimpleNamespace(
+                prompt_tokens=7, completion_tokens=3, total_tokens=10
+            ),
+            model=self.MODEL,
+        )
+        client = mock.MagicMock()
+        client.chat.completions.create.return_value = fake_resp
+        engine = CloudEngine()
+        engine._cloudflare_client = client
+        tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": "lookup",
+                    "description": "Look something up",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            }
+        ]
+        result = engine.generate(
+            [Message(role=Role.USER, content="Look this up")],
+            model=self.MODEL,
+            tools=tools,
+            tool_choice="auto",
+        )
+        sent = client.chat.completions.create.call_args.kwargs
+        assert sent["model"] == self.MODEL
+        assert sent["max_tokens"] == 1024
+        assert "max_completion_tokens" not in sent
+        assert sent["tools"] == tools
+        assert sent["tool_choice"] == "auto"
+        assert result["tool_calls"] == [
+            {
+                "id": "call_1",
+                "name": "lookup",
+                "arguments": '{"query":"hello"}',
+            }
+        ]
+        assert result["usage"]["prompt_tokens"] == 7
+
+    def test_stream_uses_cloudflare_client(self) -> None:
+        import asyncio
+
+        client = mock.MagicMock()
+        client.chat.completions.create.return_value = [
+            SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(content="Hello"))]
+            ),
+            SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(content=" there"))]
+            ),
+        ]
+        engine = CloudEngine()
+        engine._cloudflare_client = client
+
+        async def collect() -> list[str]:
+            return [
+                token
+                async for token in engine.stream(
+                    [Message(role=Role.USER, content="Hi")],
+                    model=self.MODEL,
+                )
+            ]
+
+        assert asyncio.run(collect()) == ["Hello", " there"]
+        sent = client.chat.completions.create.call_args.kwargs
+        assert sent["model"] == self.MODEL
+        assert sent["max_tokens"] == 1024
+        assert sent["stream"] is True
