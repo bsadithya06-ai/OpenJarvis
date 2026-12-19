@@ -6,7 +6,7 @@ services:
     region: oregon
     dockerfilePath: ./deploy/docker/Dockerfile
     dockerContext: .
-    dockerCommand: "--verbose serve --host 0.0.0.0 --port 10000 --engine cloud --model @cf/zai-org/glm-4.7-flash"
+    dockerCommand: "jarvis --verbose serve --host 0.0.0.0 --port 10000 --engine cloud --model @cf/zai-org/glm-4.7-flash"
     healthCheckPath: /health
     autoDeploy: false
     envVars:
