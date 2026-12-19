@@ -1180,3 +1180,38 @@ class TestCloudflareWorkersAI:
         assert sent["model"] == self.MODEL
         assert sent["max_tokens"] == 1024
         assert sent["stream"] is True
+
+    def test_stream_full_uses_cloudflare_client(self) -> None:
+        import asyncio
+
+        client = mock.MagicMock()
+        client.chat.completions.create.return_value = [
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content="Hello", tool_calls=None),
+                        finish_reason="stop",
+                    )
+                ]
+            )
+        ]
+        engine = CloudEngine()
+        engine._cloudflare_client = client
+
+        async def collect():
+            return [
+                chunk
+                async for chunk in engine.stream_full(
+                    [Message(role=Role.USER, content="Hi")],
+                    model=self.MODEL,
+                )
+            ]
+
+        chunks = asyncio.run(collect())
+        assert len(chunks) == 1
+        assert chunks[0].content == "Hello"
+        assert chunks[0].finish_reason == "stop"
+        sent = client.chat.completions.create.call_args.kwargs
+        assert sent["model"] == self.MODEL
+        assert sent["max_tokens"] == 1024
+        assert "max_completion_tokens" not in sent
