@@ -1,0 +1,66 @@
+name: Cloudflare Workers AI Tests
+
+on:
+  push:
+    branches:
+      - feature/cloudflare-workers-ai
+    paths:
+      - ".github/workflows/cloudflare-workers-ai.yml"
+      - "src/openjarvis/engine/cloud.py"
+      - "tests/engine/test_cloud.py"
+      - "tests/engine/conftest.py"
+      - "pyproject.toml"
+      - "uv.lock"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/openjarvis/engine/cloud.py"
+      - "tests/engine/test_cloud.py"
+      - "tests/engine/conftest.py"
+      - "pyproject.toml"
+      - "uv.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-workers-ai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cloudflare-engine-tests:
+    name: Cloudflare engine tests (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+
+      - name: Install project and test dependencies
+        run: uv sync --extra dev --extra framework-comparison --extra server --extra inference-cloud
+
+      - name: Build Rust extension
+        run: uv run maturin develop --manifest-path rust/crates/openjarvis-python/Cargo.toml
+
+      - name: Check Python formatting and lint
+        run: |
+          uv run ruff check src/openjarvis/engine/cloud.py tests/engine/test_cloud.py tests/engine/conftest.py
+          uv run ruff format --check src/openjarvis/engine/cloud.py tests/engine/test_cloud.py tests/engine/conftest.py
+
+      - name: Run cloud engine unit tests
+        run: uv run pytest tests/engine/test_cloud.py -q --tb=short -m "not live and not cloud"
