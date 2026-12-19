@@ -56,7 +56,6 @@ ENV HOME=/home/openjarvis
 USER openjarvis
 EXPOSE 8000
 
-# Print non-secret runtime diagnostics before launching the CLI. This makes
-# failures before the ASGI server starts visible in hosted container logs.
-ENTRYPOINT ["/bin/sh", "-c", "set -x; echo 'OpenJarvis container startup diagnostics'; id; command -v jarvis; ls -ld \"$HOME\" \"$OPENJARVIS_HOME\"; python -c 'import openjarvis; print(\"OpenJarvis import OK\", openjarvis.__version__)'; exec jarvis \"$@\"", "--"]
-CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
+# Use CMD rather than ENTRYPOINT so hosting platforms can provide a complete
+# process command without accidentally replacing the jarvis executable.
+CMD ["jarvis", "serve", "--host", "0.0.0.0", "--port", "8000"]
