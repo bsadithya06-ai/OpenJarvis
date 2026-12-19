@@ -1074,8 +1074,7 @@ class TestCloudflareWorkersAI:
             engine = CloudEngine()
         fake_openai.OpenAI.assert_called_with(
             base_url=(
-                "https://api.cloudflare.com/client/v4/accounts/"
-                "account-test/ai/v1"
+                "https://api.cloudflare.com/client/v4/accounts/account-test/ai/v1"
             ),
             api_key="token-test",
         )
@@ -1092,17 +1091,13 @@ class TestCloudflareWorkersAI:
         assert engine._cloudflare_client is None
         assert engine.can_serve(self.MODEL) is False
         with pytest.raises(EngineConnectionError, match="CLOUDFLARE_ACCOUNT_ID"):
-            engine.generate(
-                [Message(role=Role.USER, content="Hi")], model=self.MODEL
-            )
+            engine.generate([Message(role=Role.USER, content="Hi")], model=self.MODEL)
 
     def test_generate_forwards_tools_and_parses_tool_calls(self) -> None:
         fake_tc = SimpleNamespace(
             id="call_1",
             type="function",
-            function=SimpleNamespace(
-                name="lookup", arguments='{"query":"hello"}'
-            ),
+            function=SimpleNamespace(name="lookup", arguments='{"query":"hello"}'),
         )
         fake_resp = SimpleNamespace(
             choices=[
