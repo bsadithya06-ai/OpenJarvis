@@ -1952,7 +1952,9 @@ class CloudEngine(InferenceEngine):
         elif _is_cloudflare_model(model):
             client = self._cloudflare_client
             if client is None:
-                raise EngineConnectionError("Cloudflare Workers AI client not available")
+                raise EngineConnectionError(
+                    "Cloudflare Workers AI client not available"
+                )
             create_kwargs = {
                 "model": model,
                 "messages": messages_to_dicts(messages),
